@@ -220,7 +220,10 @@ public static class DbSeeder
                         _ => custCash
                     };
 
-                    var pMethod = cust.Id == custCash.Id ? (rnd.Next(0, 2) == 0 ? PaymentMethod.Cash : PaymentMethod.Card) : PaymentMethod.Credit;
+                    // خليط واقعي: نص الكاش، تلاتين في المية شبكة، والعشرين الباقيين آجل —
+                    // بدل ما كل عميل باسم يطلع آجل وكل الفواتير "مدفوعة 0.00".
+                    var pick = rnd.Next(0, 10);
+                    var pMethod = pick < 5 ? PaymentMethod.Cash : pick < 8 ? PaymentMethod.Card : PaymentMethod.Credit;
 
                     var saleProducts = products.OrderBy(p => rnd.Next()).Take(rnd.Next(1, 6)).ToList();
 
@@ -309,6 +312,12 @@ public static class DbSeeder
                         Items = saleItems,
                         CreatedAt = saleDate
                     };
+
+                    // صف دفع حقيقي لكل فاتورة مدفوعة، عشان جدول الدفعات يبقى هو المصدر
+                    if (pMethod != PaymentMethod.Credit && paid > 0)
+                    {
+                        saleObj.Payments.Add(new SalePayment { Method = pMethod, Amount = paid });
+                    }
 
                     db.Sales.Add(saleObj);
 

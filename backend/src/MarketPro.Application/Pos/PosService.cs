@@ -340,12 +340,15 @@ public class PosService : IPosService
             .Take(pageSize)
             .ToListAsync(ct);
 
-        var items = rows.Select(s => new SaleListDto(
-            s.Id, s.InvoiceNumber, s.SaleDate, s.SubTotal, s.DiscountAmount, s.TaxAmount,
-            s.Total, s.PaidAmount, s.ChangeAmount, s.DueAmount, s.ReturnedAmount,
-            s.IsCancelled, s.PaymentMethod, s.Customer?.FullName,
-            s.Payments.Select(p => new PaymentSplitDto(p.Method, p.Amount)).ToList()
-        )).ToList();
+        var items = rows.Select(s =>
+        {
+            var paid = TendersPaid(s);
+            return new SaleListDto(
+                s.Id, s.InvoiceNumber, s.SaleDate, s.SubTotal, s.DiscountAmount, s.TaxAmount,
+                s.Total, paid, s.ChangeAmount, DueOf(s, paid), s.ReturnedAmount,
+                s.IsCancelled, s.PaymentMethod, s.Customer?.FullName,
+                s.Payments.Select(p => new PaymentSplitDto(p.Method, p.Amount)).ToList());
+        }).ToList();
 
         return new PagedResult<SaleListDto>
         {
@@ -369,7 +372,7 @@ public class PosService : IPosService
         return new SaleDetailDto(
             sale.Id, sale.InvoiceNumber, sale.SaleDate,
             sale.SubTotal, sale.DiscountAmount, sale.TaxAmount, sale.Total,
-            sale.PaidAmount, sale.ChangeAmount, sale.DueAmount, sale.ReturnedAmount,
+            TendersPaid(sale), sale.ChangeAmount, DueOf(sale, TendersPaid(sale)), sale.ReturnedAmount,
             sale.IsCancelled, sale.CancelledAt, sale.PaymentMethod, cashier,
             sale.Customer?.FullName, sale.Notes,
             sale.Items.Select(i => new SaleLineDetailDto(
@@ -555,6 +558,18 @@ public class PosService : IPosService
 
     // ---------------------------------------------------------------- helpers
 
+    // المدفوع مصدره جدول الدفعات نفسه، مش عمود مخزّن ممكن يفضل صفر
+    // على فواتير مدفوعة (باج الأوديت: 21 فاتورة "مدفوعة" ومكتوب عليها 0.00).
+    private static decimal TendersPaid(Sale s)
+    {
+        var tenders = s.Payments.Sum(p => p.Amount);
+        // فواتير قديمة اتزرعت قبل ما صفوف الدفعات تتكتب: نرجع للعمود المخزّن بدل ما نطبع 0.00
+        return tenders > 0 ? tenders : s.PaidAmount;
+    }
+
+    private static decimal DueOf(Sale s, decimal paid)
+        => Math.Max(0m, Math.Round(s.Total - s.ReturnedAmount - paid, 2));
+
     private async Task<SaleSummaryDto> BuildSummaryAsync(Sale sale, CancellationToken ct)
     {
         var cashier = await _db.Users.Where(u => u.Id == sale.CashierId).Select(u => u.FullName).FirstOrDefaultAsync(ct) ?? "—";
@@ -571,13 +586,13 @@ public class PosService : IPosService
         return new SaleSummaryDto(
             sale.Id, sale.InvoiceNumber, sale.SaleDate,
             sale.SubTotal, sale.DiscountAmount, sale.TaxAmount, sale.Total,
-            sale.PaidAmount, sale.ChangeAmount, sale.PaymentMethod,
+            TendersPaid(sale), sale.ChangeAmount, sale.PaymentMethod,
             cashier, customerName,
             sale.Items.Select(i => new SaleLineDto(
                 i.ProductNameSnapshot, i.Quantity, i.UnitPrice,
                 i.DiscountAmount, i.TaxRate, i.LineTotal,
                 unitMap.TryGetValue(i.ProductId, out var u) ? u : UnitType.Piece)).ToList(),
-            ZatcaQrBuilder.Build(_store, sale.SaleDate, sale.Total, sale.TaxAmount),
+            ReceiptQrPayload(sale),
             new StoreInfoDto(
                 _store.NameAr, _store.NameEn, _store.AddressAr,
                 _store.Phone, _store.TaxNumber, _store.Currency,
@@ -589,6 +604,11 @@ public class PosService : IPosService
             sale.Payments.Select(p => new PaymentSplitDto(p.Method, p.Amount)).ToList()
         );
     }
+
+    // QR على الفاتورة: بيانات الفاتورة نفسها فقط (رقم، تاريخ، إجمالي، عملة).
+    // مفيش أي توقيع أو رقم ضريبي مزعوم جواه.
+    private string ReceiptQrPayload(Sale sale) =>
+        $"INV|{sale.InvoiceNumber}|{sale.SaleDate:yyyy-MM-dd HH:mm}|{sale.Total:0.00}|{_store.Currency}";
 
     private async Task<string> GenerateInvoiceNumberAsync(string kind, CancellationToken ct)
     {

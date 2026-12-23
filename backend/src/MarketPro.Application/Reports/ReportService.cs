@@ -30,7 +30,9 @@ public record SalesReportDto(
     int CancelledInvoices = 0
 );
 
-public record PaymentMethodBreakdownDto(PaymentMethod Method, int Count, decimal Total);
+// الرقم (1=Cash, 2=Card, 3=Credit, 4=Mixed) هو اللي الواجهة بتفهمه؛
+// إرسال اسم الـenum كان بيخلي كل صف يطلع "أخرى".
+public record PaymentMethodBreakdownDto(int Method, int Count, decimal Total);
 public record DailyReportPointDto(DateTime Date, int Count, decimal Total);
 
 public record ProductSalesReportDto(
@@ -129,7 +131,7 @@ public class ReportService : IReportService
 
         var paymentMethods = tenderRows
             .GroupBy(p => p.Method)
-            .Select(g => new PaymentMethodBreakdownDto(g.Key, g.Count(), g.Sum(x => x.Amount)))
+            .Select(g => new PaymentMethodBreakdownDto((int)g.Key, g.Count(), g.Sum(x => x.Amount)))
             .ToList();
 
         var dailySales = salesList

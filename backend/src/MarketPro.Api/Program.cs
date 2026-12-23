@@ -60,12 +60,17 @@ builder.Services.AddCors(o => o.AddPolicy("Spa", p =>
 
 var app = builder.Build();
 
-app.UseSwagger();
-app.UseSwaggerUI(c =>
+// Swagger للتطوير المحلي فقط: على اللايف كان مفتوح لأي حد يشوف كل الـAPI
+// وبيوضّح أسماء الأوامر والـDTOs للي بيفحص النظام.
+if (app.Environment.IsDevelopment())
 {
-    c.SwaggerEndpoint("/swagger/v1/swagger.json", "Market Pro API V1");
-    c.RoutePrefix = "swagger";
-});
+    app.UseSwagger();
+    app.UseSwaggerUI(c =>
+    {
+        c.SwaggerEndpoint("/swagger/v1/swagger.json", "Market Pro API V1");
+        c.RoutePrefix = "swagger";
+    });
+}
 
 using (var scope = app.Services.CreateScope())
 {
